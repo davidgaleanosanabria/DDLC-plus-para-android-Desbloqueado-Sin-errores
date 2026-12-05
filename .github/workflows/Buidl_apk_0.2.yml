@@ -1,0 +1,106 @@
+name: Build Android APK
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 90
+
+    defaults:
+      run:
+        working-directory: DDLC-Plus-Mobile-main
+
+    steps:
+      - name: Clonar repo
+        uses: actions/checkout@v5
+
+      - name: Limpiar caché, saves y rpyc viejo
+        run: |
+          rm -rf game/cache game/saves
+          rm -f game/definitions-plus.rpyc
+
+      - name: Generar keystore de firma
+        run: |
+          rm -f android.keystore
+          keytool -genkeypair \
+            -keystore "$GITHUB_WORKSPACE/DDLC-Plus-Mobile-main/android.keystore" \
+            -alias android -keyalg RSA -keysize 2048 -validity 10000 \
+            -storepass android -keypass android \
+            -dname "CN=DDLC Plus Mobile, O=Local, C=US"
+
+      - name: Subir versión y configurar keystore en android.json
+        run: |
+          python3 - <<'EOF'
+          import json
+          with open("android.json", "r", encoding="utf-8") as f:
+              d = json.load(f)
+          d["update_keystores"] = False
+          d["numeric_version"] = 2
+          d["version"] = "1.1"
+          with open("android.json", "w", encoding="utf-8") as f:
+              json.dump(d, f, indent=4)
+          EOF
+
+      - name: Convertir sentencias S/H a show/hide
+        run: |
+          cd "$GITHUB_WORKSPACE/DDLC-Plus-Mobile-main/game"
+          for f in *.rpy; do
+            [ -e "$f" ] || continue
+            sed -i -E \
+              -e 's/^(\s+)S m ([0-9a-z]+) ([ft][0-9]{2})\s*$/\1show monika \2 at \3 zorder 2/' \
+              -e 's/^(\s+)S n ([0-9a-z]+) ([ft][0-9]{2})\s*$/\1show natsuki \2 at \3 zorder 2/' \
+              -e 's/^(\s+)S s ([0-9a-z]+) ([ft][0-9]{2})\s*$/\1show sayori \2 at \3 zorder 2/' \
+              -e 's/^(\s+)S y ([0-9a-z]+) ([ft][0-9]{2})\s*$/\1show yuri \2 at \3 zorder 2/' \
+              -e 's/^(\s+)H m\s*$/\1show monika at thide zorder 1\n\1hide monika/' \
+              -e 's/^(\s+)H n\s*$/\1show natsuki at thide zorder 1\n\1hide natsuki/' \
+              -e 's/^(\s+)H s\s*$/\1show sayori at thide zorder 1\n\1hide sayori/' \
+              -e 's/^(\s+)H y\s*$/\1show yuri at thide zorder 1\n\1hide yuri/' \
+              "$f"
+          done
+
+      - name: Compilar APK
+        run: |
+          mkdir -p "$RUNNER_TEMP/build"
+          PROJECT_DIR="$GITHUB_WORKSPACE/DDLC-Plus-Mobile-main"
+          docker run --rm \
+            -v "$PROJECT_DIR:/project" \
+            -v "$RUNNER_TEMP/build:/build" \
+            dinaki/renpy:android \
+            sh -c '
+              if [ -f /project/android.keystore ]; then
+                mkdir -p /renpy/the_question
+                cp -f /project/android.keystore /renpy/the_question/android.keystore
+              fi
+              if [ -f /project/renpy/renpy.sh ]; then
+                RENPY_SH="/project/renpy/renpy.sh"
+              elif [ -f /renpy/renpy.sh ]; then
+                RENPY_SH="/renpy/renpy.sh"
+              else
+                RENPY_SH="$(find / -name renpy.sh 2>/dev/null | head -n 1)"
+              fi
+              echo "Usando RENPY_SH: $RENPY_SH"
+              sh "$RENPY_SH" launcher android_build /project --destination /build
+            '
+          ls -laR "$RUNNER_TEMP/build"
+
+      - name: Recoger APK
+        run: |
+          mkdir -p apk-out
+          find "$RUNNER_TEMP/build" -name "*.apk" -exec cp {} apk-out/ \;
+          ls -la apk-out
+          if [ -z "$(ls -A apk-out)" ]; then
+            echo "No se encontró ningún APK"
+            exit 1
+          fi
+
+      - name: Subir APK
+        uses: actions/upload-artifact@v5
+        with:
+          name: DDLC-Plus-Mobile-apk
+          path: DDLC-Plus-Mobile-main/apk-out/
+          if-no-files-found: error
