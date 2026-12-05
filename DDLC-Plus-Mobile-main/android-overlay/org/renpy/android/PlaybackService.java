@@ -6,6 +6,7 @@ import android.media.MediaPlayer;
 import android.os.Environment;
 
 import java.io.File;
+import java.io.FileWriter;
 import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -72,9 +73,11 @@ public class PlaybackService {
 
     /** Reproduce la pista en la posición index de la playlist. */
     public static void Play(int index) {
-        if (index < 0 || index >= playlist.size()) return;
+        log("Play(" + index + ") playlist=" + playlist.size());
+        if (index < 0 || index >= playlist.size()) { log("indice fuera de rango"); return; }
         currentIndex = index;
         String[] track = playlist.get(index);
+        log("pista mid=" + track[0] + " archivo=" + track[3]);
         Stop();
         try {
             player = new MediaPlayer();
@@ -83,7 +86,8 @@ public class PlaybackService {
 
             AssetFileDescriptor afd = openAsset(track[3]);
             if (afd == null) afd = openAsset(track[0]);
-            if (afd == null) return;
+            if (afd == null) { log("NO se encontro asset: " + track[3] + " ni " + track[0]); return; }
+            log("asset abierto ok, length=" + afd.getLength());
 
             player.setDataSource(afd.getFileDescriptor(), afd.getStartOffset(), afd.getLength());
             afd.close();
@@ -100,7 +104,7 @@ public class PlaybackService {
                 }
             });
         } catch (Exception e) {
-            e.printStackTrace();
+            log("ERROR en Play: " + stack(e));
         }
     }
 
@@ -161,6 +165,27 @@ public class PlaybackService {
 
     // ---- utilidades internas ----
 
+    /** Escribe en Android/data/<paquete>/files/playback_log.txt (legible sin adb). */
+    private static void log(String msg) {
+        try {
+            Context ctx = getContext();
+            if (ctx == null) return;
+            File dir = ctx.getExternalFilesDir(null);
+            if (dir == null) return;
+            File f = new File(dir, "playback_log.txt");
+            FileWriter w = new FileWriter(f, true);
+            w.write(new java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.US)
+                    .format(new java.util.Date()) + " " + msg + "\n");
+            w.close();
+        } catch (Exception ignored) {}
+    }
+
+    private static String stack(Exception e) {
+        java.io.StringWriter sw = new java.io.StringWriter();
+        e.printStackTrace(new java.io.PrintWriter(sw));
+        return sw.toString();
+    }
+
     private static Context getContext() {
         if (appContext == null) {
             try {
@@ -176,12 +201,15 @@ public class PlaybackService {
      */
     private static AssetFileDescriptor openAsset(String path) {
         Context ctx = getContext();
-        if (ctx == null || path == null || path.isEmpty()) return null;
+        if (ctx == null) { log("contexto nulo"); return null; }
+        if (path == null || path.isEmpty()) return null;
         String[] candidates = { path, "game/" + path };
         for (String c : candidates) {
             try {
                 return ctx.getAssets().openFd(c);
-            } catch (Exception ignored) {}
+            } catch (Exception e) {
+                log("openFd fallo para " + c + ": " + e.getMessage());
+            }
         }
         return null;
     }
