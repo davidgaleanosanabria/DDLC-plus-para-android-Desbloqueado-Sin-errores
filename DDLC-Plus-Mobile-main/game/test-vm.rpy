@@ -145,7 +145,7 @@ label test_vm:
             if renpy.random.randint(0, 40) < 2:
                 pause(1.0)
             else:
-                pause(1.0 / renpy.random.randint(characters_per_second / 10.0, characters_per_second))
+                pause(1.0 / renpy.random.randint(int(characters_per_second / 10.0), int(characters_per_second)))
         $ iterator += 1
 
     show bios_output_text "[bios_output]" + _(cursor)
