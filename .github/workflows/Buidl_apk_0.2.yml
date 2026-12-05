@@ -67,9 +67,15 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/build"
           PROJECT_DIR="$GITHUB_WORKSPACE/DDLC-Plus-Mobile-main"
+          OVERLAY="$PROJECT_DIR/android-overlay/org/renpy/android/PlaybackService.java"
+          if [ ! -f "$OVERLAY" ]; then
+            echo "Falta el overlay: $OVERLAY"
+            exit 1
+          fi
           docker run --rm \
             -v "$PROJECT_DIR:/project" \
             -v "$RUNNER_TEMP/build:/build" \
+            -v "$OVERLAY:/opt/renpy/rapt/project/renpyandroid/src/main/java/org/renpy/android/PlaybackService.java:ro" \
             dinaki/renpy:android \
             sh -c '
               if [ -f /project/android.keystore ]; then
@@ -104,3 +110,4 @@ jobs:
           name: DDLC-Plus-Mobile-apk
           path: DDLC-Plus-Mobile-main/apk-out/
           if-no-files-found: error
+          
